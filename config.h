@@ -3,6 +3,6 @@
 
 #include "common.h"
 
-static void config_defaults(ServerConfig *cfg);
+bool load_config(const char *path, ServerConfig *cfg);
 
 #endif
