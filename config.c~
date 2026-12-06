@@ -1,7 +1,0 @@
-static void config_defaults(ServerConfig *cfg) {
-  cfg->port = 8080;
-  snprintf(cfg->bind_addr, sizeof(cfg->bind_addr), "0.0.0.0");
-  snprintf(cfg->doc_root, sizeof(cfg->doc_root), "./www");
-  snprintf(cfg->db_path, sizeof(cfg->db_path), "./app.db");
-  cfg->backlog = 128;
-}
