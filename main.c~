@@ -1,0 +1,14 @@
+// data handling
+
+
+
+//debug
+
+
+// database
+#include <sqlite3.h>
+
+//networking
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
