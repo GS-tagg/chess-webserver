@@ -1,6 +1,6 @@
 
 # Ignore Testing Dir
-/testing/
+/build/
 
 # Emacs backup files
 *~
