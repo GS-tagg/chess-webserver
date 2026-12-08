@@ -28,8 +28,8 @@ int db_init() {
   // mkaing db tables VVV
   const char *sql_table =
       "CREATE TABLE IF NOT EXISTS users("
-      "id INTEGER PRIMARY KEY"
-      "name TEXT NOT NULL"
+      "id INTEGER PRIMARY KEY,"
+      "name TEXT NOT NULL CHECK (length(name) <= 32),"
       "rating INTEGER DEFAULT 400"
       ");"
 
@@ -37,7 +37,7 @@ int db_init() {
       "id INTEGER PRIMARY KEY,"
       "white_player INTEGER,"
       "black_player INTEGER,"
-      "startpos TEXT" // defaults to empty, when empty insert fen in-game
+      "startpos TEXT," // defaults to empty, when empty insert fen in-game
       "winner INTEGER CHECK(winner IN (0, 1, 2))," // 0draw 1white 2black
       "FOREIGN KEY (white_player) REFERENCES users(id),"
       "FOREIGN KEY (black_player) REFERENCES users(id)"
@@ -78,15 +78,57 @@ int db_init() {
   return 0;
 }
 
-int send_game() {
-  const char *fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+char *query_json(sqlite3 *db, const char *sql, sqlite3_int64 id) {
   sqlite3_stmt *stmt;
-  sqlite3_bind_text(stmt, 1, fen, -1, SQLITE_TRANSIENT);
+  if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+    fprintf(stderr, "prepare: %s\n", sqlite3_errmsg(db));
+    return NULL;
+  }
+
+  sqlite3_bind_int64(stmt, 1, id);
+
+  char *out = NULL;
+  int rc = sqlite3_step(stmt);
+  if (rc == SQLITE_ROW) {
+    const unsigned char *text = sqlite3_column_text(stmt, 0);
+    if (text)
+      out = strdup((const char *)text);
+  } else if (rc != SQLITE_DONE) {
+    fprintf(stderr, "step: %s\n", sqlite3_errmsg(db));
+  }
+
+  sqlite3_finalize(stmt);
+  return out;
 }
+
+char *get_user_json(sqlite3 *db, sqlite3_int64 id) {
+  return query_json(
+      db,
+      "SELECT json_object('id', id, 'name', name, 'rating', rating) "
+      "FROM users WHERE id = ?;",
+      id);
+}
+
+char *get_players_games(sqlite3 *db, sqlite_int64 id) {
+  return query_json(db,
+                    "SELECT json_group_array(json_object('id', id, 'white', "
+                    "white, 'black', black, 'winner', winner )) FROM games "
+                    "WHERE white_player = ? OR black_player = ?;",
+                    id);
+}
+
+char *get_recent_games(sqlite3 *db, sqlite_int64 id) {
+  return query_json(
+      db,
+      "SELECT json_group_array(json_object('id', id, 'winner', winner)) FROM "
+      "(SELECT id, winnder FROM games WHERE white_player =?1 OR black_player = "
+      "?1 ORDER BY id DESC LIMIT ?2);",
+      id);
+}
+
 int main() {
 
   db_init();
 
-  sqlite3_bind_null(stmt, index);
   return 0;
 }
