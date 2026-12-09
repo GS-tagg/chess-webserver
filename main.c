@@ -5,6 +5,7 @@
 // file control & i/o
 #include "config.h"
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <unistd.h>
 
@@ -78,7 +79,8 @@ int db_init() {
   return 0;
 }
 
-char *query_json(sqlite3 *db, const char *sql, sqlite3_int64 id) {
+char *query_json(sqlite3 *db, const char *sql, sqlite3_int64 id,
+                 uint16_t limit) {
   sqlite3_stmt *stmt;
   if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
     fprintf(stderr, "prepare: %s\n", sqlite3_errmsg(db));
@@ -86,13 +88,14 @@ char *query_json(sqlite3 *db, const char *sql, sqlite3_int64 id) {
   }
 
   sqlite3_bind_int64(stmt, 1, id);
-
+  if (sqlite3_bind_parameter_count(stmt) >= 2)
+    sqlite3_bind_int(stmt, 2, limit);
   char *out = NULL;
   int rc = sqlite3_step(stmt);
   if (rc == SQLITE_ROW) {
     const unsigned char *text = sqlite3_column_text(stmt, 0);
     if (text)
-      out = strdup((const char *)text);
+      out = ((char *)text);
   } else if (rc != SQLITE_DONE) {
     fprintf(stderr, "step: %s\n", sqlite3_errmsg(db));
   }
@@ -100,35 +103,77 @@ char *query_json(sqlite3 *db, const char *sql, sqlite3_int64 id) {
   sqlite3_finalize(stmt);
   return out;
 }
-
 char *get_user_json(sqlite3 *db, sqlite3_int64 id) {
   return query_json(
       db,
       "SELECT json_object('id', id, 'name', name, 'rating', rating) "
       "FROM users WHERE id = ?;",
-      id);
+      id, NULL);
 }
 
-char *get_players_games(sqlite3 *db, sqlite_int64 id) {
+char *get_users_games(sqlite3 *db, sqlite3_int64 id) {
   return query_json(db,
-                    "SELECT json_group_array(json_object('id', id, 'white', "
-                    "white, 'black', black, 'winner', winner )) FROM games "
-                    "WHERE white_player = ? OR black_player = ?;",
-                    id);
+                    "SELECT json_group_array(json_object("
+                    "'id', id, "
+                    "'white', white_player, "
+                    "'black', black_player, "
+                    "'winner', winner)) "
+                    "FROM games "
+                    "WHERE white_player = ?1 OR black_player = ?1;",
+                    id, NULL);
 }
 
-char *get_recent_games(sqlite3 *db, sqlite_int64 id) {
+char *get_users_recent_games(sqlite3 *db, sqlite3_int64 id, uint16_t limit) {
   return query_json(
       db,
-      "SELECT json_group_array(json_object('id', id, 'winner', winner)) FROM "
-      "(SELECT id, winnder FROM games WHERE white_player =?1 OR black_player = "
-      "?1 ORDER BY id DESC LIMIT ?2);",
-      id);
+      "SELECT json_group_array(json_object('id', id, 'winner', winner)) "
+      "FROM (SELECT id, winner FROM games "
+      "WHERE white_player = ?1 OR black_player = ?1 "
+      "ORDER BY id DESC LIMIT ?2);",
+      id, limit);
 }
 
-int main() {
-
-  db_init();
-
-  return 0;
+char *get_game_info(sqlite3 *db, sqlite3_int64 id) {
+  return query_json(db,
+                    "SELECT json_group_array(json_object("
+                    "'game_id', game_id, "
+                    "'move_number', move_number, "
+                    "'from', move & 63, "
+                    "'to', (move >> 6) & 63, "
+                    "'special', CASE (move >> 12) & 7 "
+                    "  WHEN 0 THEN NULL "
+                    "  WHEN 1 THEN 'en_passant' "
+                    "  WHEN 2 THEN 'castle_k' "
+                    "  WHEN 3 THEN 'castle_q' "
+                    "  WHEN 4 THEN 'promo_n' "
+                    "  WHEN 5 THEN 'promo_b' "
+                    "  WHEN 6 THEN 'promo_r' "
+                    "  WHEN 7 THEN 'promo_q' "
+                    "END, "
+                    "'eval', eval)) "
+                    "FROM (SELECT game_id, move_number, move, eval FROM moves "
+                    "WHERE game_id = ? ORDER BY move_number);",
+                    id, NULL);
 }
+
+static char *url_query(sqlite3 *db, const char *op, sqlite_int64 id,
+                       int has_limit, uint8_t limit) {
+  if (!op || !db) {
+    return NULL;
+  }
+  if (strcmp(op, "user") == 0) {
+    return get_user_json(db, id);
+  }
+  if (strcmp(op, "player_games") == 0) {
+    return get_users_games(db, id);
+  }
+  if (strcmp(op, "recent_games") == 0 && has_limit) {
+    return get_users_recent_games(db, id, limit);
+  }
+  if (strcmp(op, "game") == 0) {
+    return get_game_info(db, id);
+  } else
+    return NULL; // something went wrong
+}
+
+int main(void) { return 0; }
