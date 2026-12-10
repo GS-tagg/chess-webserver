@@ -27,15 +27,15 @@ static char *trim(char *s) {
 }
 
 // cheks if a port is valid, takes bytes and the outward pointing port
-static bool validate_port(const char *val, uint16_t *port_out) {
+static bool validate_port(const char *val, u16 *port_out) {
   if (val == NULL)
     return false;
   char *end = NULL;
-  int64_t n = strtol(val, &end, 10);
+  i64 n = strtol(val, &end, 10);
   if (n < 1 || n > (2 << 15) ||
       *end != '\0') // \0 here and not NULL bc clang is stoopid
     return false;
-  *port_out = (uint16_t)n;
+  *port_out = (u16)n;
   return true;
 }
 
@@ -68,7 +68,7 @@ bool load_config(const char *path, ServerConfig *cfg) {
     char *val = trim(equals + 1);
 
     if (strcmp(key, "port") == 0) {
-      uint16_t p;
+      u16 p;
       if (validate_port(val, &p)) {
         cfg->port = p;
       } else {

@@ -33,7 +33,7 @@ int db_init() {
       "move_number INTEGER NOT NULL,"
       "move INTEGER NOT NULL CHECK(move BETWEEN 0 AND 65535),"
       /*
-    ever move is stored as a uint16_t with the
+    ever move is stored as a u16 with the
     following schema: b0-5: piece from (0-63) b6-11:
     piece to (0-63) b12-14: special moves
     (promotion/en passant/castling) b15 empty for now
@@ -64,7 +64,7 @@ int db_init() {
 }
 
 char *query_json(sqlite3 *db, const char *sql, sqlite3_int64 id,
-                 uint16_t limit) {
+                 u16 limit) {
   sqlite3_stmt *stmt;
   if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
     fprintf(stderr, "prepare: %s\n", sqlite3_errmsg(db));
@@ -107,7 +107,7 @@ char *get_users_games(sqlite3 *db, sqlite3_int64 id) {
                     id, NULL);
 }
 
-char *get_users_recent_games(sqlite3 *db, sqlite3_int64 id, uint16_t limit) {
+char *get_users_recent_games(sqlite3 *db, sqlite3_int64 id, u16 limit) {
   return query_json(
       db,
       "SELECT json_group_array(json_object('id', id, 'winner', winner)) "
@@ -141,7 +141,7 @@ char *get_game_info(sqlite3 *db, sqlite3_int64 id) {
 }
 
 static char *url_query(sqlite3 *db, const char *op, sqlite_int64 id,
-                       int has_limit, uint8_t limit) {
+                       int has_limit, u8 limit) {
   if (!op || !db) {
     return NULL;
   }

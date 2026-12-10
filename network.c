@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "common.h"
 
 // networking
@@ -13,6 +15,14 @@
 #define PROTOCOL (0)
 #define IP_ADDRESS "127.0.0.1"
 #define BACKLOG (512)
+
+#define RESPONSE_408                                                           \
+  "HTTP/1.1 408 Request Timeout\r\n"                                           \
+  "Content-Length: 0\r\n"                                                      \
+  "Connection: close\r\n"                                                      \
+  "\r\n"
+
+#define RESPONSE_400 "HTTP/1.1 400 Bad Request\r\n"
 
 int init_listener(uint16_t port, const char *ip) {
   struct sockaddr_in addr;
@@ -53,10 +63,17 @@ ssize_t receive_request(int client_fd, char *buffer, size_t size) {
       perror("recv");
       return -1;
     }
+    // client dc VVV
+    if (received < 0) {
+      if (errno == EINTR)
+        continue;                                    // interrupted, retry
+      if (errno == EAGAIN || errno == EWOULDBLOCK) { // timed out
 
-    if (received == 0) {
-      //  'client' dc'd
-      return total_received;
+        send(client_fd, RESPONSE_408, sizeof RESPONSE_408 - 1, 0);
+        close(client_fd);
+      }
+      perror("recv");
+      return -1;
     }
 
     total_received += (size_t)received;
@@ -76,7 +93,22 @@ ssize_t receive_request(int client_fd, char *buffer, size_t size) {
   return (ssize_t)total_received;
 }
 
-int parse_request() {}
+int parse_request(const char *buffer, HttpRequest *request, int client_fd) {
+
+  char *header_end = strstr(buffer, "\r\n\r\n");
+  if (header_end == NULL) {
+    send(client_fd, RESPONSE_400, sizeof RESPONSE_400 - 1, 0);
+    return 1;
+  }
+  char *body_start = header_end + 4;
+
+  char *line_end = strstr(buffer, "\r\n");
+
+  /* - strstr() – Locate \r\n. */
+  /* - strchr() – Find spaces separating method/path/version. */
+  /* - strncmp() – Compare HTTP methods. */
+  /* - strtol() – Parse Content-Length. */
+}
 
 int handle_request() {}
 
