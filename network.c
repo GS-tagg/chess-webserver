@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 200809L
+
 
 #include "common.h"
 
@@ -16,15 +16,22 @@
 #define IP_ADDRESS "127.0.0.1"
 #define BACKLOG (512)
 
+#define MAX_LINE (2048)
+#define MAX_BODY (2 << 20) // 1MIB
+
 #define RESPONSE_408                                                           \
   "HTTP/1.1 408 Request Timeout\r\n"                                           \
   "Content-Length: 0\r\n"                                                      \
   "Connection: close\r\n"                                                      \
   "\r\n"
 
-#define RESPONSE_400 "HTTP/1.1 400 Bad Request\r\n"
+#define RESPONSE_400                                                           \
+  "HTTP/1.1 400 Bad Request\r\n"                                               \
+  "Content-Length: 0\r\n"                                                      \
+  "Connection: close\r\n"                                                      \
+  "\r\n"
 
-int init_listener(uint16_t port, const char *ip) {
+int init_listener(u16 port, const char *ip) {
   struct sockaddr_in addr;
   memset(&addr, 0, sizeof(addr)); // clears strcut
   addr.sin_family = DOMAIN;
@@ -52,64 +59,73 @@ int accept_client(int server_fd, struct sockaddr addr) {
 }
 
 ssize_t receive_request(int client_fd, char *buffer, size_t size) {
-  size_t total_received = 0;
-  bool finished = false;
+  size_t total = 0;
 
-  while (!finished) {
-    ssize_t received =
-        recv(client_fd, buffer + total_received, size - total_received - 1, 0);
+  while (total < size - 1) {
+    ssize_t n = recv(client_fd, buffer + total, size - total - 1, 0);
 
-    if (received < 0) {
-      perror("recv");
-      return -1;
-    }
-    // client dc VVV
-    if (received < 0) {
+    if (n < 0) {
       if (errno == EINTR)
-        continue;                                    // interrupted, retry
-      if (errno == EAGAIN || errno == EWOULDBLOCK) { // timed out
-
+        continue;
+      if (errno == EAGAIN || errno == EWOULDBLOCK)
         send(client_fd, RESPONSE_408, sizeof RESPONSE_408 - 1, 0);
-        close(client_fd);
-      }
-      perror("recv");
-      return -1;
+      else
+        perror("recv");
+      return -1; // caller closes client_fd
     }
+    if (n == 0)
+      return -1; // client disconnected
 
-    total_received += (size_t)received;
-    buffer[total_received] = '\0';
+    size_t scan_from = total >= 3 ? total - 3 : 0;
+    total += (size_t)n;
+    buffer[total] = '\0';
 
-    char *header = strstr(buffer, "\r\n\r\n");
-    if (header != NULL) {
-      finished = true;
-    }
-
-    if (total_received >= size - 1) {
-      // Buffer full
-      return -1;
-    }
+    if (strstr(buffer + scan_from, "\r\n\r\n") != NULL)
+      return (ssize_t)total;
   }
-
-  return (ssize_t)total_received;
+  return -1; // buffer full without end of headers (431)
 }
 
-int parse_request(const char *buffer, HttpRequest *request, int client_fd) {
+int parse_request(const char *buffer, HttpRequest *req, int client_fd) {
 
-  char *header_end = strstr(buffer, "\r\n\r\n");
-  if (header_end == NULL) {
+  memset(req, 0, sizeof *req);
+  const char *hdr_end = strstr(buffer, "\r\n\r\n");
+  const char *eol = strstr(buffer, "\r\n");
+  int n = 0;
+
+  // has ended, was not expected
+  if (!hdr_end ||
+      // does packet have three tokens?
+      sscanf(buffer, "%15s %1023s %15s%n", req->method, req->path, req->version,
+             &n) != 3 ||
+      // anything extra on starting line?
+      buffer + n != eol ||
+      // does path start with /?
+      req->path[0] != '/' ||
+      // are the headers valid? and is the http version right?
+      strncmp(req->version, "HTTP/1.", 7) != 0 ||
+      (strcmp(req->method, "GET") && strcmp(req->method, "HEAD") &&
+       strcmp(req->method, "POST"))) {
     send(client_fd, RESPONSE_400, sizeof RESPONSE_400 - 1, 0);
     return 1;
   }
-  char *body_start = header_end + 4;
 
-  char *line_end = strstr(buffer, "\r\n");
-
-  /* - strstr() – Locate \r\n. */
-  /* - strchr() – Find spaces separating method/path/version. */
-  /* - strncmp() – Compare HTTP methods. */
-  /* - strtol() – Parse Content-Length. */
+  for (const char *p = eol + 2; p < hdr_end; p = strstr(p, "\r\n") + 2) {
+    if (strncasecmp(p, "content-length", 15) == 0) {
+      char *end;
+      unsigned long v = strtoul(p + 15, &end, 10);
+      if (end == p + 15 || v > MAX_BODY) {
+        send(client_fd, RESPONSE_400, sizeof RESPONSE_400 - 1, 0);
+        return 1;
+      }
+      req->content_length = v;
+    }
+    req->body = hdr_end + 4;
+    return 0;
+  }
+  send(client_fd, RESPONSE_400, sizeof RESPONSE_400 - 1, 0);
+  return 1;
 }
-
 int handle_request() {}
 
 int send_respons() {}
